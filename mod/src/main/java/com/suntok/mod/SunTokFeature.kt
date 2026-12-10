@@ -63,6 +63,12 @@ object SunTokFeature {
         } catch (t: Throwable) {
             Log.e(TAG, "Telephony spoof failed", t)
         }
+
+        try {
+            spoofPrefs(context, code)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Prefs spoof failed", t)
+        }
     }
 
     private fun spoofTelephony(context: Context, countryIso: String) {
@@ -112,6 +118,46 @@ object SunTokFeature {
 
     fun shouldHidePhotos(context: Context): Boolean =
         SunTokConfig.isEnabled(context, SunTokConfig.KEY_HIDE_PHOTOS, false)
+
+    private fun spoofPrefs(context: Context, regionCode: String) {
+        val code = regionCode.lowercase(Locale.US)
+        val upper = regionCode.uppercase(Locale.US)
+        val prefNames = listOf(
+            "ttnet_store_region",
+            "store_region",
+            "aweme_user",
+            "app_setting",
+            "common_settings",
+            "compliance_setting",
+            "tt_sdk_settings"
+        )
+        val keys = listOf(
+            "store_region", "store_idc", "sys_region", "carrier_region",
+            "op_region", "region", "pref_carrier_region", "last_region"
+        )
+        for (name in prefNames) {
+            try {
+                val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                val editor = prefs.edit()
+                var touched = false
+                for (k in keys) {
+                    if (prefs.contains(k)) {
+                        editor.putString(k, code)
+                        touched = true
+                    }
+                }
+                // Also set common explicit keys
+                if (name == "ttnet_store_region" || name == "store_region") {
+                    editor.putString("store_region", code)
+                    editor.putString("store_idc", code)
+                    touched = true
+                }
+                if (touched) editor.apply()
+            } catch (_: Throwable) {
+            }
+        }
+        Log.i(TAG, "Prefs spoof attempted for region=$upper")
+    }
 
     fun regionOverride(context: Context): String? {
         if (!SunTokConfig.isEnabled(context, SunTokConfig.KEY_REGION_BYPASS, false)) return null
