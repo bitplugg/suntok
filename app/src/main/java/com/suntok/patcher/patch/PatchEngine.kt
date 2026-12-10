@@ -2,6 +2,7 @@ package com.suntok.patcher.patch
 
 import android.content.Context
 import com.reandroid.apk.ApkModule
+import com.reandroid.archive.FileInputSource
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import java.io.File
 import java.io.FileInputStream
@@ -48,12 +49,12 @@ class PatchEngine(private val context: Context) {
         applyManifestPatch(manifest, effectiveConfig, onLog, "base")
         injectInitProvider(manifest, effectiveConfig, onLog, "base")
 
+        onLog("Внедрение SunTok DEX...")
+        injectModDex(module, onLog, "base")
+
         onLog("Сборка пропатченного APK...")
         module.writeApk(unsigned)
         module.close()
-
-        onLog("Внедрение SunTok DEX...")
-        injectModDex(unsigned, onLog, "base")
 
         onLog("Подпись APK...")
         ApkSignerTool.sign(context, unsigned, signed)
@@ -107,14 +108,14 @@ class PatchEngine(private val context: Context) {
                 onLog("[$label] Манифест не найден — только переподпись")
             }
 
+            if (isBase) {
+                onLog("[$label] Внедрение SunTok DEX...")
+                injectModDex(module, onLog, label)
+            }
+
             onLog("[$label] Сборка...")
             module.writeApk(unsigned)
             module.close()
-
-            if (isBase) {
-                onLog("[$label] Внедрение SunTok DEX...")
-                injectModDex(unsigned, onLog, label)
-            }
 
             onLog("[$label] Подпись...")
             ApkSignerTool.sign(context, unsigned, signed)
@@ -140,6 +141,7 @@ class PatchEngine(private val context: Context) {
         if (originalPackage != null) {
             onLog("[$label] Пакет: $originalPackage -> ${config.newPackageName}")
             manifest.packageName = config.newPackageName
+            renamePackageRefs(manifest, originalPackage, config.newPackageName, onLog, label)
         } else {
             onLog("[$label] Пакет в манифесте не найден")
         }
@@ -149,6 +151,45 @@ class PatchEngine(private val context: Context) {
             onLog("[$label] Имя приложения -> ${config.newAppName}")
         } catch (t: Throwable) {
             onLog("[$label] Не удалось сменить label: ${t.message}")
+        }
+    }
+
+    private fun renamePackageRefs(
+        manifest: AndroidManifestBlock,
+        oldPkg: String,
+        newPkg: String,
+        onLog: (String) -> Unit,
+        label: String
+    ) {
+        if (oldPkg == newPkg) return
+        var changed = 0
+        try {
+            val root = manifest.manifestElement ?: return
+            val all = ArrayList<com.reandroid.arsc.chunk.xml.ResXmlElement>()
+            fun walk(el: com.reandroid.arsc.chunk.xml.ResXmlElement) {
+                all.add(el)
+                val it = el.elements
+                while (it.hasNext()) {
+                    val next = it.next()
+                    if (next is com.reandroid.arsc.chunk.xml.ResXmlElement) walk(next)
+                }
+            }
+            walk(root)
+
+            val ids = listOf(AndroidManifestBlock.ID_name, AndroidManifestBlock.ID_authorities)
+            for (el in all) {
+                for (id in ids) {
+                    val attr = el.searchAttributeByResourceId(id) ?: continue
+                    val v = runCatching { attr.valueAsString }.getOrNull() ?: continue
+                    if (v.startsWith(oldPkg)) {
+                        attr.setValueAsString(v.replaceFirst(oldPkg, newPkg))
+                        changed++
+                    }
+                }
+            }
+            onLog("[$label] Обновлены package-ссылки в манифесте: $changed")
+        } catch (t: Throwable) {
+            onLog("[$label] Не удалось обновить package-ссылки: ${t.message}")
         }
     }
 
@@ -198,50 +239,18 @@ class PatchEngine(private val context: Context) {
         }
     }
 
-    private fun injectModDex(unsignedApk: File, onLog: (String) -> Unit, label: String) {
+    private fun injectModDex(module: ApkModule, onLog: (String) -> Unit, label: String) {
         val modDex = copyModDexToCache() ?: run {
             onLog("[$label] suntok-mod.dex не найден в assets, пропуск внедрения DEX")
             return
         }
-        val tmp = File(unsignedApk.parentFile, unsignedApk.nameWithoutExtension + "-dex.apk")
-        ZipFile(unsignedApk).use { zip ->
-            val existingDex = zip.entries().asSequence()
-                .map { it.name }
-                .filter { it.matches(Regex("classes(\\d+)?\\.dex")) }
-                .toSet()
-            val nextName = nextDexName(existingDex)
-            ZipOutputStream(FileOutputStream(tmp)).use { zos ->
-                // copy existing entries
-                val entries = zip.entries()
-                while (entries.hasMoreElements()) {
-                    val e = entries.nextElement()
-                    val copy = ZipEntry(e.name)
-                    copy.method = e.method
-                    copy.time = e.time
-                    copy.comment = e.comment
-                    if (e.method == ZipEntry.STORED) {
-                        copy.size = e.size
-                        copy.compressedSize = e.compressedSize
-                        copy.crc = e.crc
-                    }
-                    zos.putNextEntry(copy)
-                    zip.getInputStream(e).use { it.copyTo(zos) }
-                    zos.closeEntry()
-                }
-                // add mod dex
-                zos.putNextEntry(ZipEntry(nextName))
-                FileInputStream(modDex).use { it.copyTo(zos) }
-                zos.closeEntry()
-            }
+        try {
+            val existing = module.listDexFiles().mapNotNull { it.name }.toSet()
+            val nextName = nextDexName(existing)
+            module.add(FileInputSource(modDex, nextName))
             onLog("[$label] DEX внедрён как $nextName")
-        }
-        if (!unsignedApk.delete()) {
-            onLog("[$label] Предупреждение: не удалось удалить временный APK")
-        }
-        if (!tmp.renameTo(unsignedApk)) {
-            // fallback copy
-            tmp.copyTo(unsignedApk, overwrite = true)
-            tmp.delete()
+        } catch (t: Throwable) {
+            onLog("[$label] Ошибка внедрения DEX: ${t.message}")
         }
     }
 
