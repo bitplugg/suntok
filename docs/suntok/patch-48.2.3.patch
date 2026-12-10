@@ -1,0 +1,32 @@
+{
+  "format": "suntok-patch-v1",
+  "app": "com.zhiliaoapp.musically",
+  "versionName": "48.2.3",
+  "patch": {
+    "packageName": "com.suntok",
+    "appName": "SunTok",
+    "injectModDex": true,
+    "settingsActivity": true,
+    "features": {
+      "region_bypass": {
+        "enabledByDefault": false,
+        "defaultRegion": "US"
+      },
+      "hide_ads": {
+        "enabledByDefault": true
+      },
+      "hide_live": {
+        "enabledByDefault": false
+      },
+      "hide_photos": {
+        "enabledByDefault": false
+      },
+      "profile_customization": {
+        "enabledByDefault": true,
+        "nameColor": "#FFB300",
+        "avatarShape": "circle"
+      }
+    },
+    "notes": "Base patch for TikTok 48.2.3. Feature hooks are applied by injected SunTok mod; target-specific hook points may require update for this build."
+  }
+}

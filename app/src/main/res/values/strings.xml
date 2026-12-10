@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">SunTok Patcher</string>
+    <string name="app_subtitle">Патчер для TikTok (com.zhiliaoapp.musically) → SunTok</string>
+    <string name="pick_apk">Выбрать APK файл(ы)</string>
+    <string name="pick_installed">Взять из установленных</string>
+    <string name="status_idle">Ожидание: выберите APK для патча.</string>
+    <string name="status_ready">Готово к работе. Выберите исходный TikTok APK.</string>
+    <string name="open_suntok_settings">Открыть настройки SunTok</string>
+</resources>
